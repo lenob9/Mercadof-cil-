@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="application-name" content="Mercado Fácil">
+    <meta name="theme-color" content="#059669">
+    <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/3737/3737372.png">
+    
+    <title>Mercado Fácil - Lista e Estoque</title>
+    
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Configuração do Tailwind para suportar a alternância de classes no Modo Escuro -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {}
+            }
+        }
+    </script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap" rel="stylesheet">
+
+    <style>
+        /* Variáveis CSS para gerir animações de forma dinâmica entre temas */
+        :root {
+            --bg-body: #f3f4f6;
+            --bg-anim-start: #ffffff;
+            --bg-anim-mid: #ecfdf5;
+            --bg-pulse-mid: #d1fae5;
+        }
+        
+        html.dark {
+            --bg-body: #111827; /* gray-900 */
+            --bg-anim-start: #1f2937; /* gray-800 */
+            --bg-anim-mid: #064e3b; /* emerald-900 */
+            --bg-pulse-mid: rgba(16, 185, 129, 0.2);
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            -webkit-tap-highlight-color: transparent; 
+            background-color: var(--bg-body);
+            margin: 0; padding: 0;
+            overflow: hidden;
+            height: 100vh;
+            position: fixed;
+            width: 100%;
+            transition: background-color 0.3s ease;
+        }
+        
+        .app-container { 
+            height: 100vh; 
+            display: flex; 
+            flex-direction: column; 
+            max-width: 500px; 
+            margin: 0 auto; 
+        }
+        
+        .scroll-area { 
+            flex: 1; 
+            overflow-y: auto; 
+            padding-bottom: 120px; 
+            -webkit-overflow-scrolling: touch; 
+            scroll-behavior: smooth;
+            scroll-padding-top: 70px;
+        }
+        ::-webkit-scrollbar { display: none; }
+        input { font-size: 16px !important; }
+        
+        header { padding-top: env(safe-area-inset-top, 10px); }
+        .total-bar { bottom: 85px; z-index: 40; transition: all 0.3s ease; }
+        nav { padding-bottom: env(safe-area-inset-bottom, 15px); transition: all 0.3s ease; }
+        
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        .price-input-container:focus-within {
+            border-color: #10b981;
+            background-color: var(--bg-anim-mid);
+            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.1);
+        }
+
+        .item-sending {
+            animation: sendToList 0.4s ease-out forwards;
+        }
+
+        @keyframes sendToList {
+            0% { transform: scale(1); background-color: var(--bg-anim-start); }
+            50% { transform: scale(0.95); background-color: var(--bg-anim-mid); }
+            100% { transform: translateX(100%); opacity: 0; }
+        }
+
+        .price-trend {
+            font-size: 10px;
+            font-weight: 900;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            padding: 2px 6px;
+            border-radius: 6px;
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+        .tutorial-overlay {
+            z-index: 100;
+            animation: fadeInOverlay 0.3s ease-out;
+        }
+        @keyframes fadeInOverlay { from { opacity: 0; } to { opacity: 1; } }
+        
+        .tutorial-card {
+            animation: slideUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes slideUp { from { transform: translateY(50px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        .tutorial-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            transition: all 0.3s ease;
+        }
+        .tutorial-dot.active {
+            width: 24px;
+            background-color: #10b981;
+        }
+
+        .price-changed {
+            animation: pulsePrice 0.3s ease;
+        }
+        @keyframes pulsePrice {
+            0% { transform: scale(1); background-color: var(--bg-anim-mid); }
+            50% { transform: scale(1.05); background-color: var(--bg-pulse-mid); }
+            100% { transform: scale(1); background-color: transparent; }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        const Icons = {
+            Cart: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="18" cy="21" r="1"/><path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17"/></svg>,
+            Home: () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
+            Plus: () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+            Minus: () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+            Uncheck: () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/></svg>,
+            Check: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>,
+            Trash: () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/></svg>,
+            Manage: () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>,
+            Wallet: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/></svg>,
+            ArrowUp: () => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="m18 15-6-6-6 6"/></svg>,
+            ArrowDown: () => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>,
+            ChevronRight: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>,
+            ChevronLeft: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>,
+            AddToList: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M16 11V7a4 4 0 0 0-8 0v4M5 9h14l1 12H4L5 9z"/></svg>,
+            Sun: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>,
+            Moon: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        };
+
+        const CATEGORIES = ['Alimentos', 'Bebidas', 'Higiene', 'Limpeza', 'Outros'];
+
+        const PriceIndicator = ({ current, previous }) => { 
+            if (!previous || previous === 0 || current === previous) return null;
+            const diff = current - previous; 
+            const isHigher = diff > 0; 
+            return ( 
+                <div className={`price-trend ${isHigher ? 'text-red-500 bg-red-50 dark:bg-red-900/30' : 'text-emerald-500 bg-emerald-50 dark:bg-emerald-900/30'}`}> 
+                    {isHigher ? <Icons.ArrowUp /> : <Icons.ArrowDown />} 
+                    <span> {isHigher ? `+R$ ${Math.abs(diff).toFixed(2)}` : `-R$ ${Math.abs(diff).toFixed(2)}`} </span> 
+                </div> 
+            ); 
+        };
+
+        function App() {
+            // Estado para gerir o Modo Escuro e Claro
+            const [isDarkMode, setIsDarkMode] = useState(() => {
+                const savedTheme = localStorage.getItem('mercado_facil_theme');
+                if (savedTheme) return savedTheme === 'dark';
+                return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            });
+
+            const [showTutorial, setShowTutorial] = useState(!localStorage.getItem('tutorialSeen'));
+            const [tutorialStep, setTutorialStep] = useState(0);
+            
+            const [items, setItems] = useState(() => {
+                const saved = localStorage.getItem('mercado_facil_v1');
+                return saved ? JSON.parse(saved) : [];
+            });
+            
+            const [totalBalance, setTotalBalance] = useState(() => {
+                const saved = localStorage.getItem('mercado_facil_saldo');
+                return saved ? parseFloat(saved) : 0;
+            });
+            
+            const [tempPrices, setTempPrices] = useState({});
+            const [activeTab, setActiveTab] = useState('shopping');
+            const [newItem, setNewItem] = useState({ name: '', category: 'Alimentos' });
+            const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+            const [animatingId, setAnimatingId] = useState(null);
+            
+            // Efeito para aplicar a classe 'dark' no HTML e guardar a preferência
+            useEffect(() => {
+                const root = document.documentElement;
+                if (isDarkMode) {
+                    root.classList.add('dark');
+                    localStorage.setItem('mercado_facil_theme', 'dark');
+                } else {
+                    root.classList.remove('dark');
+                    localStorage.setItem('mercado_facil_theme', 'light');
+                }
+            }, [isDarkMode]);
+
+            useEffect(() => {
+                localStorage.setItem('mercado_facil_v1', JSON.stringify(items));
+            }, [items]);
+
+            useEffect(() => {
+                localStorage.setItem('mercado_facil_saldo', totalBalance.toString());
+            }, [totalBalance]);
+
+            useEffect(() => { 
+                if(!showTutorial) localStorage.setItem('tutorialSeen', 'true'); 
+            }, [showTutorial]);
+
+            const handleFocus = (e, itemId) => {
+                setIsKeyboardOpen(true);
+                if (itemId && tempPrices[itemId] === undefined) {
+                    const item = items.find(i => i.id === itemId);
+                    setTempPrices(prev => ({ ...prev, [itemId]: item?.price || '' }));
+                }
+                setTimeout(() => e.target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
+            };
+
+            const closeKeyboard = () => {
+                document.activeElement.blur();
+                setIsKeyboardOpen(false);
+            };
+
+            const confirmPrice = (id) => {
+                setItems(prev => prev.map(item => {
+                    if(item.id === id){
+                        const newPrice = parseFloat(tempPrices[id]) || 0;
+                        if(newPrice !== item.price && item.price > 0){
+                            return {...item, oldPrice: item.price, price: newPrice};
+                        }
+                        return {...item, price: newPrice};
+                    }
+                    return item;
+                }));
+                const newTemp = {...tempPrices};
+                delete newTemp[id];
+                setTempPrices(newTemp);
+                closeKeyboard();
+            };
+
+            const updateQuantity = (id, delta, field) => {
+                setItems(prev => prev.map(item => {
+                    if (item.id === id) {
+                        const newVal = Math.max(0, (item[field] || 0) + delta);
+                        return { ...item, [field]: (field === 'buyQuantity' ? Math.max(1, newVal) : newVal) };
+                    }
+                    return item;
+                }));
+            };
+
+            const confirmPurchase = (id) => {
+                setItems(prev => prev.map(item => {
+                    if (item.id === id) {
+                        return { ...item, status: 'home', quantity: (item.quantity || 0) + (item.buyQuantity || 1), buyQuantity: 1 };
+                    }
+                    return item;
+                }));
+            };
+
+            const sendToShopping = (id) => {
+                setAnimatingId(id);
+                setTimeout(() => {
+                    setItems(prev => prev.map(item => item.id === id ? { ...item, status: 'missing', lastAdded: Date.now() } : item));
+                    setActiveTab('shopping');
+                    setAnimatingId(null);
+                }, 350);
+            };
+
+            const addItem = (e) => {
+                if (e) e.preventDefault();
+                if (!newItem.name.trim()) return;
+                const id = Date.now();
+                setItems(prev => [...prev, { 
+                    id, 
+                    name: newItem.name.trim(), 
+                    category: newItem.category, 
+                    status: 'home',
+                    quantity: 1, 
+                    buyQuantity: 1, 
+                    price: 0,
+                    lastAdded: id
+                }]);
+                setNewItem({ name: '', category: newItem.category });
+                setActiveTab('pantry');
+            };
+
+            const deleteItem = (id) => {
+                setItems(prev => prev.filter(item => item.id !== id));
+            };
+
+            const totalCompra = useMemo(() => 
+                items.filter(i => i.status === 'missing').reduce((acc, curr) => acc + ((curr.price || 0) * (curr.buyQuantity || 1)), 0)
+            , [items]);
+
+            const remainingBalance = useMemo(() => totalBalance - totalCompra, [totalBalance, totalCompra]);
+
+            const shoppingList = useMemo(() => items.filter(i => i.status === 'missing').sort((a,b) => b.lastAdded - a.lastAdded), [items]);
+            const pantryList = useMemo(() => items.filter(i => i.status === 'home').sort((a,b) => a.name.localeCompare(b.name)), [items]);
+            const catalogList = useMemo(() => [...items].sort((a,b) => a.name.localeCompare(b.name)), [items]);
+
+            const tutorialData = [
+                {
+                    title: "Bem-vindo! 🍎",
+                    text: "Adicione os itens que você já tem ou precisa na aba Gerenciar. Eles aparecerão na sua Despensa.",
+                    icon: <Icons.Manage />,
+                    action: "Clique em Gerenciar para começar."
+                },
+                {
+                    title: "Faltou algo? 🛒",
+                    text: "Na Despensa, toque no item. Ele voará direto para sua Lista de Compras automaticamente!",
+                    icon: <Icons.Home />,
+                    action: "Toque no CARRINHO → Vai pra lista."
+                },
+                {
+                    title: "Economize Real! 💰",
+                    text: "Na Lista, digite o preço, confirme no ✓ e veja o total atualizar na hora.",
+                    icon: <Icons.Wallet />,
+                    action: "Preço + ✓ OK + Finalizar."
+                }
+            ];
+
+            return (
+                <div className="relative">
+                    {showTutorial && (
+                        <div className="tutorial-overlay fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex items-center justify-center p-6" onClick={() => setShowTutorial(false)}>
+                            <div className="tutorial-card bg-white dark:bg-gray-800 rounded-[2.5rem] p-8 max-w-sm w-full shadow-2xl overflow-hidden relative transition-colors duration-300" onClick={e => e.stopPropagation()}>
+                                <div className="flex flex-col items-center text-center">
+                                    <div className="w-20 h-20 bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 rounded-3xl flex items-center justify-center mb-6">
+                                        {React.cloneElement(tutorialData[tutorialStep].icon, { width: 40, height: 40 })}
+                                    </div>
+                                    <h2 className="text-2xl font-black text-gray-800 dark:text-gray-100 mb-3">{tutorialData[tutorialStep].title}</h2>
+                                    <p className="text-gray-500 dark:text-gray-400 text-sm leading-relaxed mb-6">{tutorialData[tutorialStep].text}</p>
+                                    
+                                    <div className="bg-emerald-600/10 dark:bg-emerald-400/10 text-emerald-700 dark:text-emerald-400 px-4 py-2 rounded-2xl text-[10px] font-black uppercase mb-8">
+                                        {tutorialData[tutorialStep].action}
+                                    </div>
+
+                                    <div className="flex gap-2 mb-8">
+                                        {tutorialData.map((_, i) => (
+                                            <div key={i} className={`tutorial-dot ${tutorialStep === i ? 'active' : 'bg-gray-200 dark:bg-gray-700'}`} />
+                                        ))}
+                                    </div>
+
+                                    <div className="flex w-full gap-3">
+                                        {tutorialStep > 0 && (
+                                            <button onClick={() => setTutorialStep(s => s - 1)} className="p-4 bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-300 rounded-2xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
+                                                <Icons.ChevronLeft />
+                                            </button>
+                                        )}
+                                        {tutorialStep < 2 ? (
+                                            <button onClick={() => setTutorialStep(s => s + 1)} className="flex-1 p-4 bg-emerald-600 text-white rounded-2xl font-black flex items-center justify-center gap-2 hover:bg-emerald-700 transition-colors">
+                                                PRÓXIMO <Icons.ChevronRight />
+                                            </button>
+                                        ) : (
+                                            <button onClick={() => setShowTutorial(false)} className="flex-1 p-4 bg-emerald-600 text-white rounded-2xl font-black hover:bg-emerald-700 transition-colors">
+                                                ENTENDI! 👌
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className={`app-container bg-white dark:bg-gray-900 transition-colors duration-300 ${isKeyboardOpen ? 'keyboard-active' : ''}`}>
+                        <header className="bg-emerald-600 dark:bg-emerald-800 py-3 px-4 text-white shadow-sm shrink-0 flex justify-between items-center z-50 transition-colors duration-300">
+                            <div className="flex items-center gap-2">
+                                <Icons.Cart />
+                                <h1 className="header-title header-gradient font-black text-lg">Mercado Fácil</h1>
+                            </div>
+                            <button 
+                                onClick={() => setIsDarkMode(!isDarkMode)} 
+                                className="p-2 rounded-full bg-white/20 hover:bg-white/30 transition-colors active:scale-95"
+                                aria-label="Alternar Tema"
+                            >
+                                {isDarkMode ? <Icons.Sun /> : <Icons.Moon />}
+                            </button>
+                        </header>
+
+                        <div className="scroll-area">
+                            {activeTab === 'shopping' && (
+                                <div className="p-4">
+                                    {totalBalance > 0 && (
+                                        <div className={`mb-6 p-4 rounded-3xl border transition-colors duration-300 ${remainingBalance < 0 ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800/50' : 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-800/50'}`}>
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <div className="bg-white/50 dark:bg-gray-800/50 p-3 rounded-2xl">
+                                                    <p className="text-[8px] font-black text-gray-400 dark:text-gray-500 uppercase">Total Disp.</p>
+                                                    <p className="text-sm font-black text-gray-800 dark:text-gray-100">R$ {totalBalance.toFixed(2)}</p>
+                                                </div>
+                                                <div className="bg-white/50 dark:bg-gray-800/50 p-3 rounded-2xl">
+                                                    <p className="text-[8px] font-black text-gray-400 dark:text-gray-500 uppercase">Restante</p>
+                                                    <p className={`text-sm font-black ${remainingBalance < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>R$ {remainingBalance.toFixed(2)}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                    
+                                    <div className="space-y-4">
+                                        {shoppingList.map(item => (
+                                            <div key={item.id} className="bg-white dark:bg-gray-800 p-4 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm transition-colors duration-300">
+                                                <div className="flex items-start gap-3">
+                                                    <button onClick={() => confirmPurchase(item.id)} className="text-emerald-500 mt-1"><Icons.Uncheck /></button>
+                                                    <div className="flex-1 min-w-0">
+                                                        <p className="font-bold text-gray-800 dark:text-gray-100 truncate text-base">{item.name}</p>
+                                                        <div className="flex items-center gap-1.5 mt-1">
+                                                            <span className="text-[9px] font-black text-gray-400 dark:text-gray-300 uppercase tracking-tighter bg-gray-50 dark:bg-gray-700 px-2 py-0.5 rounded-full">{item.category}</span>
+                                                            <PriceIndicator current={item.price} previous={item.oldPrice} />
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center bg-gray-100 dark:bg-gray-700 rounded-xl p-1 transition-colors duration-300">
+                                                        <button onClick={() => updateQuantity(item.id, -1, 'buyQuantity')} className="p-1 text-gray-500 dark:text-gray-300"><Icons.Minus /></button>
+                                                        <span className="text-xs font-black min-w-[20px] text-center dark:text-gray-100">{item.buyQuantity}</span>
+                                                        <button onClick={() => updateQuantity(item.id, 1, 'buyQuantity')} className="p-1 text-gray-500 dark:text-gray-300"><Icons.Plus /></button>
+                                                    </div>
+                                                </div>
+
+                                                <div className="mt-4 flex items-center gap-2 bg-emerald-50 dark:bg-emerald-900/30 rounded-2xl px-3 py-2 border border-emerald-100 dark:border-emerald-800/50 price-input-container transition-colors duration-300">
+                                                    <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 uppercase">R$</span>
+                                                    <input 
+                                                        id={`price-input-${item.id}`}
+                                                        type="number" inputMode="decimal" step="0.01"
+                                                        value={tempPrices[item.id] !== undefined ? tempPrices[item.id] : (item.price || '')} 
+                                                        onFocus={(e) => handleFocus(e, item.id)}
+                                                        onBlur={() => setIsKeyboardOpen(false)}
+                                                        onChange={(e) => setTempPrices({...tempPrices, [item.id]: e.target.value})}
+                                                        placeholder="0,00"
+                                                        className="flex-1 bg-transparent border-none outline-none text-right font-black text-emerald-900 dark:text-emerald-100 text-base dark:placeholder-gray-500"
+                                                    />
+                                                    {isKeyboardOpen && document.activeElement.id === `price-input-${item.id}` && (
+                                                        <button onMouseDown={(e) => { e.preventDefault(); confirmPrice(item.id); }} className="bg-emerald-600 dark:bg-emerald-500 text-white p-2 rounded-xl"><Icons.Check /></button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {activeTab === 'pantry' && (
+                                <div className="p-4">
+                                    <h2 className="text-xl font-black text-gray-800 dark:text-gray-100 mb-4 transition-colors">Minha Despensa</h2>
+                                    <div className="space-y-2">
+                                        {pantryList.map(item => (
+                                            <div key={item.id} onClick={() => sendToShopping(item.id)} className={`bg-white dark:bg-gray-800 p-3 rounded-2xl border border-gray-100 dark:border-gray-700 flex items-center justify-between active:scale-[0.98] transition-all cursor-pointer ${animatingId === item.id ? 'item-sending' : ''}`}>
+                                                <div className="flex items-center gap-3 flex-1 min-w-0">
+                                                    <div className="flex items-center gap-2">
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-2">
+                                                                <p className="font-black text-gray-800 dark:text-gray-100 text-base truncate">{item.name}</p>
+                                                                <PriceIndicator current={item.price} previous={item.oldPrice} />
+                                                            </div>
+                                                            <p className="text-[8px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-tight">{item.category} • R$ {item.price.toFixed(2)}</p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                
+                                                <div className="flex items-center gap-3" onClick={e => e.stopPropagation()}>
+                                                    <div className="flex flex-col items-center bg-gray-50 dark:bg-gray-700 rounded-xl px-1 py-1 transition-colors">
+                                                        <button onClick={() => updateQuantity(item.id, 1, 'quantity')} className="p-1 text-emerald-500 dark:text-emerald-400"><Icons.Plus /></button>
+                                                        <span className="w-5 text-center font-black text-xs dark:text-gray-100">{item.quantity}</span>
+                                                        <button onClick={() => updateQuantity(item.id, -1, 'quantity')} className="p-1 text-gray-300 dark:text-gray-500"><Icons.Minus /></button>
+                                                    </div>
+                                                    
+                                                    <div onClick={(e) => { e.stopPropagation(); sendToShopping(item.id); }} className="flex flex-col items-center gap-1 bg-emerald-600 dark:bg-emerald-700 text-white px-3 py-2 rounded-2xl shadow-md active:bg-emerald-700 dark:active:bg-emerald-800 transition-colors">
+                                                        <Icons.AddToList />
+                                                        <span className="text-[7px] font-black uppercase tracking-tighter">LISTA</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {activeTab === 'manage' && (
+                                <div className="p-4 space-y-4">
+                                    <div className="bg-white dark:bg-gray-800 p-5 rounded-3xl border border-blue-100 dark:border-blue-900/30 transition-colors duration-300">
+                                        <div className="flex items-center gap-2 mb-4 text-blue-600 dark:text-blue-400">
+                                            <Icons.Wallet />
+                                            <h2 className="font-black uppercase text-[10px] tracking-widest">Orçamento</h2>
+                                        </div>
+                                        <input
+                                            type="number"
+                                            inputMode="decimal"
+                                            value={totalBalance || ''}
+                                            onChange={e => setTotalBalance(parseFloat(e.target.value) || 0)} 
+                                            placeholder="Ex: 500,00" 
+                                            className="w-full bg-blue-50 dark:bg-blue-900/20 p-4 rounded-2xl outline-none font-black text-blue-900 dark:text-blue-100 dark:placeholder-blue-800/50 text-lg transition-colors" 
+                                        />
+                                    </div>
+
+                                    <div className="bg-white dark:bg-gray-800 p-5 rounded-3xl border border-emerald-100 dark:border-emerald-900/30 transition-colors duration-300">
+                                        <h2 className="font-black text-gray-800 dark:text-gray-100 mb-4 uppercase text-[10px] tracking-widest">Novo Item</h2>
+                                        <div className="flex overflow-x-auto gap-1 mb-4 no-scrollbar">
+                                            {CATEGORIES.map(cat => (
+                                                <button key={cat} onClick={() => setNewItem({...newItem, category: cat})} className={`px-4 py-2 rounded-xl text-[8px] font-black uppercase border transition-all ${newItem.category === cat ? 'bg-emerald-600 dark:bg-emerald-700 text-white border-emerald-600 dark:border-emerald-700' : 'bg-gray-50 dark:bg-gray-700 text-gray-400 dark:text-gray-300 border-transparent'}`}>{cat}</button>
+                                            ))}
+                                        </div>
+                                        <form onSubmit={addItem} className="flex gap-2">
+                                            <input required value={newItem.name} onFocus={() => setIsKeyboardOpen(true)} onBlur={() => setIsKeyboardOpen(false)} onChange={e => setNewItem({...newItem, name: e.target.value})} placeholder="Nome..." className="flex-1 p-4 bg-gray-50 dark:bg-gray-700 rounded-2xl outline-none font-bold text-sm dark:text-gray-100 dark:placeholder-gray-400 transition-colors" />
+                                            <button type="submit" className="bg-emerald-600 dark:bg-emerald-700 text-white w-14 h-14 rounded-2xl flex items-center justify-center shadow-md"><Icons.Plus /></button>
+                                        </form>
+                                    </div>
+
+                                    <div className="pt-4 pb-20">
+                                        <h3 className="font-black text-gray-400 dark:text-gray-500 text-[9px] uppercase mb-2 tracking-widest px-1">Catálogo ({catalogList.length})</h3>
+                                        <div className="space-y-1">
+                                            {catalogList.map(item => (
+                                                <div key={item.id} className="bg-white dark:bg-gray-800 p-4 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm flex justify-between items-center transition-colors">
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="font-bold text-gray-700 dark:text-gray-200 text-sm truncate">{item.name}</p>
+                                                        <p className="text-[8px] font-black text-gray-400 dark:text-gray-400 uppercase">
+                                                            {item.category} • R$ {item.price.toFixed(2)}
+                                                        </p>
+                                                    </div>
+                                                    <button 
+                                                        onClick={() => deleteItem(item.id)} 
+                                                        className="bg-red-50 dark:bg-red-900/20 text-red-500 dark:text-red-400 p-3 rounded-xl active:scale-90 transition-all"
+                                                    >
+                                                        <Icons.Trash />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {activeTab === 'shopping' && (
+                            <div className="total-bar hide-on-kbd absolute left-4 right-4 bg-gray-900 dark:bg-gray-950 text-white p-5 rounded-[2rem] flex justify-between items-center shadow-2xl border dark:border-gray-800 transition-colors duration-300">
+                                <div>
+                                    <p className="text-[8px] font-black uppercase opacity-50 tracking-[0.2em]">Estimado</p>
+                                    <p className="text-2xl font-black text-emerald-400">R$ {totalCompra.toFixed(2)}</p>
+                                </div>
+                            </div>
+                        )}
+
+                        <nav className="hide-on-kbd shrink-0 bg-white dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 flex justify-around items-center px-2 py-2 z-50 transition-colors duration-300">
+                            <button onClick={() => setActiveTab('shopping')} className={`flex flex-col items-center gap-1 px-4 py-2 rounded-2xl transition-all ${activeTab === 'shopping' ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 scale-105' : 'text-gray-300 dark:text-gray-500'}`}>
+                                <Icons.Cart /><span className="text-[9px] font-black uppercase">Compras</span>
+                            </button>
+                            <button onClick={() => setActiveTab('pantry')} className={`flex flex-col items-center gap-1 px-4 py-2 rounded-2xl transition-all ${activeTab === 'pantry' ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 scale-105' : 'text-gray-300 dark:text-gray-500'}`}>
+                                <Icons.Home /><span className="text-[9px] font-black uppercase">Despensa</span>
+                            </button>
+                            <button onClick={() => setActiveTab('manage')} className={`flex flex-col items-center gap-1 px-4 py-2 rounded-2xl transition-all ${activeTab === 'manage' ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 scale-105' : 'text-gray-300 dark:text-gray-500'}`}>
+                                <Icons.Manage /><span className="text-[9px] font-black uppercase">Gerenciar</span>
+                            </button>
+                        </nav>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
+
+
